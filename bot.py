@@ -269,7 +269,7 @@ def mark_cell(call):
     prefix, r, c = call.data.split("_")
     r, c = int(r), int(c)
     val = user["grid"][r][c]
-        if val != "⭐" and val not in game["drawn"]:
+    if val != "⭐" and val not in game["drawn"]:
         bot.answer_callback_query(call.id, f"Число {val} ещё не выпадало!", show_alert=True)
         return
 
