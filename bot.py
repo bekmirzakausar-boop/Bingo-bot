@@ -94,6 +94,10 @@ def choose_mode(message):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("mode_"))
 def set_mode(call):
+        if call.from_user.id != ADMIN_ID:
+              bot.answer_callback_query(call.id, "⛔ Выбирать игру может только ведущий!", show_alert=True)
+              return
+
     mode = call.data.split("_")[1]
     games[call.message.chat.id] = {
         "mode": mode, "drawn": [], "cards": {}, "auto": False, "stage": 1
@@ -126,6 +130,10 @@ def set_mode(call):
 @bot.message_handler(func=lambda m: m.text == "🎟 Взять карточку")
 def give_bingo(message):
     game = get_game(message.chat.id)
+        if game.get("mode") != "bingo":
+            bot.reply_to(message, "⛔ Сейчас ведущий выбрал другую игру!")
+            return
+
     card = gen_bingo_card()
     marked = {(2, 2)}
     game["cards"][message.from_user.id] = {"grid": card, "marked": marked}
@@ -134,6 +142,10 @@ def give_bingo(message):
 @bot.message_handler(func=lambda m: m.text == "🛢 Взять карточку лото")
 def give_loto(message):
     game = get_game(message.chat.id)
+    if game.get("mode") != "loto":
+        bot.reply_to(message, "⛔ Сейчас ведущий выбрал другую игру!")
+        return
+
     card = gen_loto_card()
     marked = set()
     game["cards"][message.from_user.id] = {"grid": card, "marked": marked}
@@ -173,10 +185,18 @@ def draw_step(chat_id):
 @bot.message_handler(commands=["next"])
 @bot.message_handler(func=lambda m: m.text in ["🎱 Следующее число", "🛢 Достать бочонок"])
 def manual_draw(message):
+        if message.from_user.id != ADMIN_ID:
+            bot.reply_to(message, "⛔ Управлять игрой может только ведущий!")
+            return
+
     draw_step(message.chat.id)
 
 @bot.message_handler(func=lambda m: m.text in ["▶️ Авто-игра", "▶️ Авто-бочонки"])
 def auto_on(message):
+        if message.from_user.id != ADMIN_ID:
+            bot.reply_to(message, "⛔ Управлять игрой может только ведущий!")
+            return
+
     game = get_game(message.chat.id)
     if game["auto"]:
         return
@@ -190,11 +210,19 @@ def auto_on(message):
 
 @bot.message_handler(func=lambda m: m.text == "⏹ Стоп авто")
 def auto_off(message):
+        if message.from_user.id != ADMIN_ID:
+            bot.reply_to(message, "⛔ Управлять игрой может только ведущий!")
+            return
+
     get_game(message.chat.id)["auto"] = False
     bot.send_message(message.chat.id, "⏹ Авто-режим остановлен.")
 
 @bot.message_handler(func=lambda m: m.text == "🔄 Новая игра")
 def reset_game(message):
+        if message.from_user.id != ADMIN_ID:
+            bot.reply_to(message, "⛔ Управлять игрой может только ведущий!")
+            return
+
     mode = get_game(message.chat.id)["mode"]
     games[message.chat.id] = {"mode": mode, "drawn": [], "cards": {}, "auto": False, "stage": 1}
     bot.send_message(message.chat.id, "🔄 Игра сброшена! Берите новые карточки.")
