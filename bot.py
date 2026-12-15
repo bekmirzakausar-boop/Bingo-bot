@@ -271,7 +271,7 @@ def auto_on(message):
     if message.from_user.id != ADMIN_ID:
         bot.reply_to(message, "⛔ Управлять игрой может только ведущий!")
         return
-            game = get_game(message.chat.id)
+    game = get_game(message.chat.id)
     if game["auto"]:
         return
     game["auto"] = True
