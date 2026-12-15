@@ -130,7 +130,7 @@ def set_mode(call):
 @bot.message_handler(func=lambda m: m.text == "🎟 Взять карточку")
 def give_bingo(message):
     game = get_game(message.chat.id)
-        if game.get("mode") != "bingo":
+    if game.get("mode") != "bingo":
             bot.reply_to(message, "⛔ Сейчас ведущий выбрал другую игру!")
             return
 
