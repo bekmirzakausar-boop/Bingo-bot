@@ -264,3 +264,45 @@ def check_loto(call):
             game["stage"] += 1
         else:
             game["auto"] = False
+            
+            bot.send_message(call.message.chat.id, "🏆 Все призы разыграны! Нажмите «🔄 Новая игра».")
+    else:
+        bot.answer_callback_query(call.id, f"Пока закрыто строк: {closed_rows}, а нужно: {need}!", show_alert=True)
+
+@bot.callback_query_handler(func=lambda c: c.data == "claim_bingo")
+def check_bingo(call):
+    game = get_game(call.message.chat.id)
+    user = game["cards"].get(call.from_user.id)
+    if not user:
+        return
+    m = user["marked"]
+    win = (
+        any(all((r, c) in m for c in range(5)) for r in range(5)) or
+        any(all((r, c) in m for r in range(5)) for c in range(5)) or
+        all((i, i) in m for i in range(5)) or
+        all((i, 4 - i) in m for i in range(5))
+    )
+    if win:
+        game["auto"] = False
+        bot.send_message(call.message.chat.id, f"🎉 БИНГО! Победил(а) **{call.from_user.first_name}**!", parse_mode="Markdown")
+    else:
+        bot.answer_callback_query(call.id, "❌ Бинго пока не собрано!", show_alert=True)
+
+from http.server import HTTPServer, BaseHTTPRequestHandler
+
+class DummyHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"OK")
+
+def keep_alive():
+    port = int(os.environ.get("PORT", 10000))
+    HTTPServer(("0.0.0.0", port), DummyHandler).serve_forever()
+
+threading.Thread(target=keep_alive, daemon=True).start()
+
+if __name__ == "__main__":
+    bot.infinity_polling()
+
+
