@@ -18,28 +18,36 @@ LOTO_NAMES = {
     66: "валенки", 77: "топорики", 88: "бабушка", 90: "дедушка"
 }
 
+# Используем единую комнату для личных сообщений, чтобы все играли вместе
+def get_room_id(chat_id):
+    return "global_room" if chat_id > 0 else chat_id
+
 def get_game(chat_id):
-    if chat_id not in games:
-        games[chat_id] = {
+    room_id = get_room_id(chat_id)
+    if room_id not in games:
+        games[room_id] = {
             "mode": "bingo",
             "drawn": [],
             "cards": {},
             "auto": False,
             "stage": 1
         }
-    return games[chat_id]
+    return games[room_id]
 
-def main_keyboard(mode="bingo"):
+def main_keyboard(mode="bingo", is_admin=True):
     markup = types.ReplyKeyboardMarkup(resize_keyboard=True)
     if mode == "bingo":
         markup.row("🎟 Взять карточку")
-        markup.row("▶️ Авто-игра", "⏹ Стоп авто")
-        markup.row("🎱 Следующее число", "🔄 Новая игра")
+        if is_admin:
+            markup.row("▶️ Авто-игра", "⏹ Стоп авто")
+            markup.row("🎱 Следующее число", "🔄 Новая игра")
     else:
         markup.row("🛢 Взять карточку лото")
-        markup.row("▶️ Авто-бочонки", "⏹ Стоп авто")
-        markup.row("🛢 Достать бочонок", "🔄 Новая игра")
-    markup.row("🔀 Сменить режим (Бинго / Бочонки)")
+        if is_admin:
+            markup.row("▶️ Авто-бочонки", "⏹ Стоп авто")
+            markup.row("🛢 Достать бочонок", "🔄 Новая игра")
+    if is_admin:
+        markup.row("🔀 Сменить режим (Бинго / Бочонки)")
     return markup
 
 def gen_bingo_card():
@@ -79,11 +87,31 @@ def build_loto_kb(card, marked):
     kb.add(types.InlineKeyboardButton("🙋 Заявить", callback_data="claim_loto"))
     return kb
 
+# Функция рассылки сообщения всем участникам (в личку или в группу)
+def broadcast(chat_id, text, parse_mode=None):
+    room_id = get_room_id(chat_id)
+    game = get_game(chat_id)
+    if room_id == "global_room":
+        recipients = set(game["cards"].keys()) | {ADMIN_ID}
+        for uid in recipients:
+            try:
+                bot.send_message(uid, text, parse_mode=parse_mode)
+            except Exception:
+                pass
+    else:
+        bot.send_message(chat_id, text, parse_mode=parse_mode)
+
 @bot.message_handler(commands=["start"])
 @bot.message_handler(func=lambda m: m.text == "🔀 Сменить режим (Бинго / Бочонки)")
 def choose_mode(message):
+    game = get_game(message.chat.id)
     if message.from_user.id != ADMIN_ID:
-        bot.reply_to(message, "⛔ Выбирать игру может только ведущий!")
+        # Выдаём обычному игроку кнопку для получения карточки текущего режима
+        bot.send_message(
+            message.chat.id,
+            "🎮 Добро пожаловать в игру! Нажми кнопку ниже, чтобы взять карточку:",
+            reply_markup=main_keyboard(game["mode"], is_admin=False)
+        )
         return
 
     kb = types.InlineKeyboardMarkup()
@@ -100,7 +128,8 @@ def set_mode(call):
         return
 
     mode = call.data.split("_")[1]
-    games[call.message.chat.id] = {
+    room_id = get_room_id(call.message.chat.id)
+    games[room_id] = {
         "mode": mode, "drawn": [], "cards": {}, "auto": False, "stage": 1
     }
     if mode == "bingo":
@@ -124,14 +153,14 @@ def set_mode(call):
             "🥈 первый, кто закрыл две строки\n"
             "🥇 первый, кто закрыл всю карточку"
         )
-    bot.send_message(call.message.chat.id, text, parse_mode="Markdown", reply_markup=main_keyboard(mode))
+    bot.send_message(call.message.chat.id, text, parse_mode="Markdown", reply_markup=main_keyboard(mode, is_admin=True))
     bot.answer_callback_query(call.id)
 
 @bot.message_handler(func=lambda m: m.text == "🎟 Взять карточку")
 def give_bingo(message):
     game = get_game(message.chat.id)
     if game.get("mode") != "bingo":
-        bot.reply_to(message, "⛔ Сейчас ведущий выбрал другую игру!")
+        bot.reply_to(message, "⛔ Сейчас ведущий выбрал другую игру! Нажми /start, чтобы обновить кнопку.")
         return
 
     card = gen_bingo_card()
@@ -143,7 +172,7 @@ def give_bingo(message):
 def give_loto(message):
     game = get_game(message.chat.id)
     if game.get("mode") != "loto":
-        bot.reply_to(message, "⛔ Сейчас ведущий выбрал другую игру!")
+        bot.reply_to(message, "⛔ Сейчас ведущий выбрал другую игру! Нажми /start, чтобы обновить кнопку.")
         return
 
     card = gen_loto_card()
@@ -157,7 +186,7 @@ def draw_step(chat_id):
     available = list(set(range(1, max_num + 1)) - set(game["drawn"]))
     if not available:
         game["auto"] = False
-        bot.send_message(chat_id, "Все числа уже выпали!")
+        broadcast(chat_id, "Все числа уже выпали!")
         return
 
     num = random.choice(available)
@@ -165,7 +194,7 @@ def draw_step(chat_id):
 
     if game["mode"] == "bingo":
         letter = "BINGO"[(num - 1) // 15]
-        bot.send_message(chat_id, f"🎱 Выпало число: **{letter}-{num}**", parse_mode="Markdown")
+        broadcast(chat_id, f"🎱 Выпало число: **{letter}-{num}**", parse_mode="Markdown")
     else:
         last_three = game["drawn"][-3:][::-1]
         lines = []
@@ -179,7 +208,7 @@ def draw_step(chat_id):
             f"\n\nВыпало: {len(game['drawn'])} из 90\n"
             f"Сейчас разыгрываем: {stages.get(game['stage'], '🥇 Вся карточка')}"
         )
-        bot.send_message(chat_id, msg, parse_mode="Markdown")
+        broadcast(chat_id, msg, parse_mode="Markdown")
 
 @bot.message_handler(commands=["next"])
 @bot.message_handler(func=lambda m: m.text in ["🎱 Следующее число", "🛢 Достать бочонок"])
@@ -224,9 +253,10 @@ def reset_game(message):
         bot.reply_to(message, "⛔ Управлять игрой может только ведущий!")
         return
 
+    room_id = get_room_id(message.chat.id)
     mode = get_game(message.chat.id)["mode"]
-    games[message.chat.id] = {"mode": mode, "drawn": [], "cards": {}, "auto": False, "stage": 1}
-    bot.send_message(message.chat.id, "🔄 Игра сброшена! Берите новые карточки.")
+    games[room_id] = {"mode": mode, "drawn": [], "cards": {}, "auto": False, "stage": 1}
+    broadcast(message.chat.id, "🔄 Игра сброшена! Берите новые карточки.")
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith(("b_", "l_")))
 def mark_cell(call):
@@ -239,8 +269,7 @@ def mark_cell(call):
     prefix, r, c = call.data.split("_")
     r, c = int(r), int(c)
     val = user["grid"][r][c]
-
-    if val != "⭐" and val not in game["drawn"]:
+        if val != "⭐" and val not in game["drawn"]:
         bot.answer_callback_query(call.id, f"Число {val} ещё не выпадало!", show_alert=True)
         return
 
@@ -259,13 +288,12 @@ def check_loto(call):
     need = game["stage"]
     if closed_rows >= need:
         names = {1: "одну строку 🥉", 2: "две строки 🥈", 3: "всю карточку 🥇"}
-        bot.send_message(call.message.chat.id, f"🎉 **{call.from_user.first_name}** первым закрыл(а) {names[need]}!", parse_mode="Markdown")
+        broadcast(call.message.chat.id, f"🎉 **{call.from_user.first_name}** первым закрыл(а) {names[need]}!", parse_mode="Markdown")
         if game["stage"] < 3:
             game["stage"] += 1
         else:
             game["auto"] = False
-            
-            bot.send_message(call.message.chat.id, "🏆 Все призы разыграны! Нажмите «🔄 Новая игра».")
+            broadcast(call.message.chat.id, "🏆 Все призы разыграны! Ведущий может нажать «🔄 Новая игра».")
     else:
         bot.answer_callback_query(call.id, f"Пока закрыто строк: {closed_rows}, а нужно: {need}!", show_alert=True)
 
@@ -284,11 +312,9 @@ def check_bingo(call):
     )
     if win:
         game["auto"] = False
-        bot.send_message(call.message.chat.id, f"🎉 БИНГО! Победил(а) **{call.from_user.first_name}**!", parse_mode="Markdown")
+        broadcast(call.message.chat.id, f"🎉 БИНГО! Победил(а) **{call.from_user.first_name}**!", parse_mode="Markdown")
     else:
         bot.answer_callback_query(call.id, "❌ Бинго пока не собрано!", show_alert=True)
-
-from http.server import HTTPServer, BaseHTTPRequestHandler
 
 class DummyHandler(BaseHTTPRequestHandler):
     def do_GET(self):
