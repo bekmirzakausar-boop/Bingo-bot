@@ -2,6 +2,7 @@ import os
 import random
 import threading
 import time
+from http.server import HTTPServer, BaseHTTPRequestHandler
 import telebot
 from telebot import types
 
@@ -20,15 +21,14 @@ LOTO_NAMES = {
 def get_game(chat_id):
     if chat_id not in games:
         games[chat_id] = {
-            "mode": "bingo",   # "bingo" или "loto"
+            "mode": "bingo",
             "drawn": [],
             "cards": {},
             "auto": False,
-            "stage": 1         # Для лото: 1 - 1 строка, 2 - 2 строки, 3 - вся карточка
+            "stage": 1
         }
     return games[chat_id]
 
-# --- КЛАВИАТУРЫ ---
 def main_keyboard(mode="bingo"):
     markup = types.ReplyKeyboardMarkup(resize_keyboard=True)
     if mode == "bingo":
@@ -42,7 +42,6 @@ def main_keyboard(mode="bingo"):
     markup.row("🔀 Сменить режим (Бинго / Бочонки)")
     return markup
 
-# --- ГЕНЕРАЦИЯ КАРТОЧЕК ---
 def gen_bingo_card():
     ranges = [range(1, 16), range(16, 31), range(31, 46), range(46, 61), range(61, 76)]
     cols = [random.sample(r, 5) for r in ranges]
@@ -80,7 +79,6 @@ def build_loto_kb(card, marked):
     kb.add(types.InlineKeyboardButton("🙋 Заявить", callback_data="claim_loto"))
     return kb
 
-# --- СТАРТ И ВЫБОР РЕЖИМА ---
 @bot.message_handler(commands=["start"])
 @bot.message_handler(func=lambda m: m.text == "🔀 Сменить режим (Бинго / Бочонки)")
 def choose_mode(message):
@@ -129,7 +127,6 @@ def set_mode(call):
     bot.send_message(call.message.chat.id, text, parse_mode="Markdown", reply_markup=main_keyboard(mode))
     bot.answer_callback_query(call.id)
 
-# --- ВЫДАЧА КАРТОЧЕК ---
 @bot.message_handler(func=lambda m: m.text == "🎟 Взять карточку")
 def give_bingo(message):
     game = get_game(message.chat.id)
@@ -154,7 +151,6 @@ def give_loto(message):
     game["cards"][message.from_user.id] = {"grid": card, "marked": marked}
     bot.send_message(message.chat.id, "🛢 Твоя карточка лото!", reply_markup=build_loto_kb(card, marked))
 
-# --- РОЗЫГРЫШ ЧИСЕЛ / БОЧОНКОВ ---
 def draw_step(chat_id):
     game = get_game(chat_id)
     max_num = 75 if game["mode"] == "bingo" else 90
@@ -232,7 +228,6 @@ def reset_game(message):
     games[message.chat.id] = {"mode": mode, "drawn": [], "cards": {}, "auto": False, "stage": 1}
     bot.send_message(message.chat.id, "🔄 Игра сброшена! Берите новые карточки.")
 
-# --- НАЖАТИЯ НА КЛЕТКИ И ПРОВЕРКА ПОБЕДЫ ---
 @bot.callback_query_handler(func=lambda c: c.data.startswith(("b_", "l_")))
 def mark_cell(call):
     game = get_game(call.message.chat.id)
@@ -264,3 +259,8 @@ def check_loto(call):
     need = game["stage"]
     if closed_rows >= need:
         names = {1: "одну строку 🥉", 2: "две строки 🥈", 3: "всю карточку 🥇"}
+        bot.send_message(call.message.chat.id, f"🎉 **{call.from_user.first_name}** первым закрыл(а) {names[need]}!", parse_mode="Markdown")
+        if game["stage"] < 3:
+            game["stage"] += 1
+        else:
+            game["auto"] = False
