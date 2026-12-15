@@ -7,6 +7,8 @@ from telebot import types
 
 TOKEN = os.environ.get ("BOT_TOKEN")
 bot = telebot.TeleBot(TOKEN)
+ADMIN_ID = 8182873186
+
 
 games = {}
 
