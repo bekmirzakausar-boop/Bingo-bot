@@ -10,6 +10,10 @@ TOKEN = os.environ.get("BOT_TOKEN")
 bot = telebot.TeleBot(TOKEN)
 ADMIN_ID = 8182873186
 
+# Вставьте сюда прямую ссылку на MP3 или file_id из Telegram
+WIN_MUSIC_URL = "CQACAgIAAxkBAAElozFrIZ1NubgTRHOsUwABSFYzeVwx0VAAAla6AAI75cBIs3Hctukfyck9BA"
+
+
 games = {}
 
 LOTO_NAMES = {
@@ -18,7 +22,6 @@ LOTO_NAMES = {
     66: "валенки", 77: "топорики", 88: "бабушка", 90: "дедушка"
 }
 
-# Используем единую комнату для личных сообщений, чтобы все играли вместе
 def get_room_id(chat_id):
     return "global_room" if chat_id > 0 else chat_id
 
@@ -30,7 +33,9 @@ def get_game(chat_id):
             "drawn": [],
             "cards": {},
             "auto": False,
-            "stage": 1
+            "stage": 1,
+            "last_msgs": {},
+            "last_music": {}
         }
     return games[room_id]
 
@@ -87,26 +92,55 @@ def build_loto_kb(card, marked):
     kb.add(types.InlineKeyboardButton("🙋 Заявить", callback_data="claim_loto"))
     return kb
 
-# Функция рассылки сообщения всем участникам (в личку или в группу)
-def broadcast(chat_id, text, parse_mode=None):
+def stop_music(chat_id):
     room_id = get_room_id(chat_id)
     game = get_game(chat_id)
-    if room_id == "global_room":
-        recipients = set(game["cards"].keys()) | {ADMIN_ID}
-        for uid in recipients:
+    if "last_music" not in game:
+        return
+    recipients = (set(game["cards"].keys()) | {ADMIN_ID}) if room_id == "global_room" else {chat_id}
+    for uid in recipients:
+        if uid in game["last_music"]:
             try:
-                bot.send_message(uid, text, parse_mode=parse_mode)
+                bot.delete_message(uid, game["last_music"][uid])
             except Exception:
                 pass
-    else:
-        bot.send_message(chat_id, text, parse_mode=parse_mode)
+    game["last_music"].clear()
+
+def broadcast(chat_id, text, parse_mode=None, replace_last=False, send_music=False):
+    room_id = get_room_id(chat_id)
+    game = get_game(chat_id)
+    if "last_msgs" not in game:
+        game["last_msgs"] = {}
+    if "last_music" not in game:
+        game["last_music"] = {}
+
+    if replace_last:
+        stop_music(chat_id)
+
+    recipients = (set(game["cards"].keys()) | {ADMIN_ID}) if room_id == "global_room" else {chat_id}
+
+    for uid in recipients:
+        if replace_last and uid in game["last_msgs"]:
+            try:
+                bot.delete_message(uid, game["last_msgs"][uid])
+            except Exception:
+                pass
+
+        try:
+            sent = bot.send_message(uid, text, parse_mode=parse_mode)
+            if replace_last:
+                game["last_msgs"][uid] = sent.message_id
+            if send_music and WIN_MUSIC_URL:
+                audio_msg = bot.send_audio(uid, WIN_MUSIC_URL, caption="🏆 Победная музыка!")
+                game["last_music"][uid] = audio_msg.message_id
+        except Exception:
+            pass
 
 @bot.message_handler(commands=["start"])
 @bot.message_handler(func=lambda m: m.text == "🔀 Сменить режим (Бинго / Бочонки)")
 def choose_mode(message):
     game = get_game(message.chat.id)
     if message.from_user.id != ADMIN_ID:
-        # Выдаём обычному игроку кнопку для получения карточки текущего режима
         bot.send_message(
             message.chat.id,
             "🎮 Добро пожаловать в игру! Нажми кнопку ниже, чтобы взять карточку:",
@@ -127,10 +161,11 @@ def set_mode(call):
         bot.answer_callback_query(call.id, "⛔ Выбирать игру может только ведущий!", show_alert=True)
         return
 
+    stop_music(call.message.chat.id)
     mode = call.data.split("_")[1]
     room_id = get_room_id(call.message.chat.id)
     games[room_id] = {
-        "mode": mode, "drawn": [], "cards": {}, "auto": False, "stage": 1
+        "mode": mode, "drawn": [], "cards": {}, "auto": False, "stage": 1, "last_msgs": {}, "last_music": {}
     }
     if mode == "bingo":
         text = (
@@ -186,7 +221,7 @@ def draw_step(chat_id):
     available = list(set(range(1, max_num + 1)) - set(game["drawn"]))
     if not available:
         game["auto"] = False
-        broadcast(chat_id, "Все числа уже выпали!")
+        broadcast(chat_id, "Все числа уже выпали!", replace_last=True)
         return
 
     num = random.choice(available)
@@ -194,7 +229,7 @@ def draw_step(chat_id):
 
     if game["mode"] == "bingo":
         letter = "BINGO"[(num - 1) // 15]
-        broadcast(chat_id, f"🎱 Выпало число: **{letter}-{num}**", parse_mode="Markdown")
+        broadcast(chat_id, f"🎱 Выпало число: **{letter}-{num}**", parse_mode="Markdown", replace_last=True)
     else:
         last_three = game["drawn"][-3:][::-1]
         lines = []
@@ -208,7 +243,7 @@ def draw_step(chat_id):
             f"\n\nВыпало: {len(game['drawn'])} из 90\n"
             f"Сейчас разыгрываем: {stages.get(game['stage'], '🥇 Вся карточка')}"
         )
-        broadcast(chat_id, msg, parse_mode="Markdown")
+        broadcast(chat_id, msg, parse_mode="Markdown", replace_last=True)
 
 @bot.message_handler(commands=["next"])
 @bot.message_handler(func=lambda m: m.text in ["🎱 Следующее число", "🛢 Достать бочонок"])
@@ -229,15 +264,14 @@ def auto_on(message):
     if game["auto"]:
         return
     game["auto"] = True
-    bot.send_message(message.chat.id, "▶️ Авто-режим запущен (каждые 5 сек).")
+    bot.send_message(message.chat.id, "▶️ Авто-режим запущен (каждые 10 сек).")
 
     def loop():
         while get_game(message.chat.id)["auto"]:
             draw_step(message.chat.id)
-            time.sleep(5)
+            time.sleep(10)
 
     threading.Thread(target=loop, daemon=True).start()
-
 @bot.message_handler(func=lambda m: m.text == "⏹ Стоп авто")
 def auto_off(message):
     if message.from_user.id != ADMIN_ID:
@@ -253,9 +287,10 @@ def reset_game(message):
         bot.reply_to(message, "⛔ Управлять игрой может только ведущий!")
         return
 
+    stop_music(message.chat.id)
     room_id = get_room_id(message.chat.id)
     mode = get_game(message.chat.id)["mode"]
-    games[room_id] = {"mode": mode, "drawn": [], "cards": {}, "auto": False, "stage": 1}
+    games[room_id] = {"mode": mode, "drawn": [], "cards": {}, "auto": False, "stage": 1, "last_msgs": {}, "last_music": {}}
     broadcast(message.chat.id, "🔄 Игра сброшена! Берите новые карточки.")
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith(("b_", "l_")))
@@ -269,6 +304,7 @@ def mark_cell(call):
     prefix, r, c = call.data.split("_")
     r, c = int(r), int(c)
     val = user["grid"][r][c]
+
     if val != "⭐" and val not in game["drawn"]:
         bot.answer_callback_query(call.id, f"Число {val} ещё не выпадало!", show_alert=True)
         return
@@ -288,7 +324,12 @@ def check_loto(call):
     need = game["stage"]
     if closed_rows >= need:
         names = {1: "одну строку 🥉", 2: "две строки 🥈", 3: "всю карточку 🥇"}
-        broadcast(call.message.chat.id, f"🎉 **{call.from_user.first_name}** первым закрыл(а) {names[need]}!", parse_mode="Markdown")
+        broadcast(
+            call.message.chat.id,
+            f"🎉 **{call.from_user.first_name}** первым закрыл(а) {names[need]}!",
+            parse_mode="Markdown",
+            send_music=True
+        )
         if game["stage"] < 3:
             game["stage"] += 1
         else:
@@ -312,7 +353,12 @@ def check_bingo(call):
     )
     if win:
         game["auto"] = False
-        broadcast(call.message.chat.id, f"🎉 БИНГО! Победил(а) **{call.from_user.first_name}**!", parse_mode="Markdown")
+        broadcast(
+            call.message.chat.id,
+            f"🎉 БИНГО! Победил(а) **{call.from_user.first_name}**!",
+            parse_mode="Markdown",
+            send_music=True
+        )
     else:
         bot.answer_callback_query(call.id, "❌ Бинго пока не собрано!", show_alert=True)
 
@@ -330,5 +376,4 @@ threading.Thread(target=keep_alive, daemon=True).start()
 
 if __name__ == "__main__":
     bot.infinity_polling()
-
 
