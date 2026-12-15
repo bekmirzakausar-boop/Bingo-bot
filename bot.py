@@ -5,7 +5,7 @@ import time
 import telebot
 from telebot import types
 
-TOKEN = os.environ.get("9175179716:AAGQ8X0Y1xoRPH97jKNuaIgp_yTkf1lAZX8")
+TOKEN = os.environ.get ("BOT_TOKEN")
 bot = telebot.TeleBot(TOKEN)
 
 games = {}
@@ -255,3 +255,22 @@ def check_bingo(call):
         game["auto"] = False
         bot.send_message(call.message.chat.id, f"🎉 БИНГО! Победил(а) **{call.from_user.first_name}**!", parse_mode="Markdown")
     else:
+                bot.answer_callback_query(call.id, "❌ Бинго пока не собрано!", show_alert=True)
+
+from http.server import HTTPServer, BaseHTTPRequestHandler
+
+class DummyHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"OK")
+
+def keep_alive():
+    port = int(os.environ.get("PORT", 10000))
+    HTTPServer(("0.0.0.0", port), DummyHandler).serve_forever()
+
+threading.Thread(target=keep_alive, daemon=True).start()
+
+if __name__ == "__main__":
+    bot.infinity_polling()
+
