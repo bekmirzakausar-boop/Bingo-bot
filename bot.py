@@ -5,10 +5,9 @@ import time
 import telebot
 from telebot import types
 
-TOKEN = os.environ.get ("BOT_TOKEN")
+TOKEN = os.environ.get("BOT_TOKEN")
 bot = telebot.TeleBot(TOKEN)
 ADMIN_ID = 8182873186
-
 
 games = {}
 
@@ -85,6 +84,10 @@ def build_loto_kb(card, marked):
 @bot.message_handler(commands=["start"])
 @bot.message_handler(func=lambda m: m.text == "🔀 Сменить режим (Бинго / Бочонки)")
 def choose_mode(message):
+    if message.from_user.id != ADMIN_ID:
+        bot.reply_to(message, "⛔ Выбирать игру может только ведущий!")
+        return
+
     kb = types.InlineKeyboardMarkup()
     kb.add(
         types.InlineKeyboardButton("🎱 Классическое Бинго", callback_data="mode_bingo"),
@@ -94,9 +97,9 @@ def choose_mode(message):
 
 @bot.callback_query_handler(func=lambda c: c.data.startswith("mode_"))
 def set_mode(call):
-        if call.from_user.id != ADMIN_ID:
-              bot.answer_callback_query(call.id, "⛔ Выбирать игру может только ведущий!", show_alert=True)
-              return
+    if call.from_user.id != ADMIN_ID:
+        bot.answer_callback_query(call.id, "⛔ Выбирать игру может только ведущий!", show_alert=True)
+        return
 
     mode = call.data.split("_")[1]
     games[call.message.chat.id] = {
@@ -131,8 +134,8 @@ def set_mode(call):
 def give_bingo(message):
     game = get_game(message.chat.id)
     if game.get("mode") != "bingo":
-            bot.reply_to(message, "⛔ Сейчас ведущий выбрал другую игру!")
-            return
+        bot.reply_to(message, "⛔ Сейчас ведущий выбрал другую игру!")
+        return
 
     card = gen_bingo_card()
     marked = {(2, 2)}
@@ -185,43 +188,45 @@ def draw_step(chat_id):
 @bot.message_handler(commands=["next"])
 @bot.message_handler(func=lambda m: m.text in ["🎱 Следующее число", "🛢 Достать бочонок"])
 def manual_draw(message):
-        if message.from_user.id != ADMIN_ID:
-            bot.reply_to(message, "⛔ Управлять игрой может только ведущий!")
-            return
+    if message.from_user.id != ADMIN_ID:
+        bot.reply_to(message, "⛔ Управлять игрой может только ведущий!")
+        return
 
     draw_step(message.chat.id)
 
 @bot.message_handler(func=lambda m: m.text in ["▶️ Авто-игра", "▶️ Авто-бочонки"])
 def auto_on(message):
-        if message.from_user.id != ADMIN_ID:
-            bot.reply_to(message, "⛔ Управлять игрой может только ведущий!")
-            return
+    if message.from_user.id != ADMIN_ID:
+        bot.reply_to(message, "⛔ Управлять игрой может только ведущий!")
+        return
 
     game = get_game(message.chat.id)
     if game["auto"]:
         return
     game["auto"] = True
     bot.send_message(message.chat.id, "▶️ Авто-режим запущен (каждые 5 сек).")
+
     def loop():
         while get_game(message.chat.id)["auto"]:
             draw_step(message.chat.id)
             time.sleep(5)
+
     threading.Thread(target=loop, daemon=True).start()
 
 @bot.message_handler(func=lambda m: m.text == "⏹ Стоп авто")
 def auto_off(message):
-        if message.from_user.id != ADMIN_ID:
-            bot.reply_to(message, "⛔ Управлять игрой может только ведущий!")
-            return
+    if message.from_user.id != ADMIN_ID:
+        bot.reply_to(message, "⛔ Управлять игрой может только ведущий!")
+        return
 
     get_game(message.chat.id)["auto"] = False
     bot.send_message(message.chat.id, "⏹ Авто-режим остановлен.")
 
 @bot.message_handler(func=lambda m: m.text == "🔄 Новая игра")
 def reset_game(message):
-        if message.from_user.id != ADMIN_ID:
-            bot.reply_to(message, "⛔ Управлять игрой может только ведущий!")
-            return
+    if message.from_user.id != ADMIN_ID:
+        bot.reply_to(message, "⛔ Управлять игрой может только ведущий!")
+        return
 
     mode = get_game(message.chat.id)["mode"]
     games[message.chat.id] = {"mode": mode, "drawn": [], "cards": {}, "auto": False, "stage": 1}
@@ -259,48 +264,3 @@ def check_loto(call):
     need = game["stage"]
     if closed_rows >= need:
         names = {1: "одну строку 🥉", 2: "две строки 🥈", 3: "всю карточку 🥇"}
-        bot.send_message(call.message.chat.id, f"🎉 **{call.from_user.first_name}** первым закрыл(а) {names[need]}!", parse_mode="Markdown")
-        if game["stage"] < 3:
-            game["stage"] += 1
-        else:
-            game["auto"] = False
-            bot.send_message(call.message.chat.id, "🏆 Все призы разыграны! Нажмите «🔄 Новая игра».")
-    else:
-        bot.answer_callback_query(call.id, f"Пока закрыто строк: {closed_rows}, а нужно: {need}!", show_alert=True)
-
-@bot.callback_query_handler(func=lambda c: c.data == "claim_bingo")
-def check_bingo(call):
-    game = get_game(call.message.chat.id)
-    user = game["cards"].get(call.from_user.id)
-    if not user:
-        return
-    m = user["marked"]
-    win = (
-        any(all((r, c) in m for c in range(5)) for r in range(5)) or
-        any(all((r, c) in m for r in range(5)) for c in range(5)) or
-        all((i, i) in m for i in range(5)) or
-        all((i, 4 - i) in m for i in range(5))
-    )
-    if win:
-        game["auto"] = False
-        bot.send_message(call.message.chat.id, f"🎉 БИНГО! Победил(а) **{call.from_user.first_name}**!", parse_mode="Markdown")
-    else:
-                bot.answer_callback_query(call.id, "❌ Бинго пока не собрано!", show_alert=True)
-
-from http.server import HTTPServer, BaseHTTPRequestHandler
-
-class DummyHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(b"OK")
-
-def keep_alive():
-    port = int(os.environ.get("PORT", 10000))
-    HTTPServer(("0.0.0.0", port), DummyHandler).serve_forever()
-
-threading.Thread(target=keep_alive, daemon=True).start()
-
-if __name__ == "__main__":
-    bot.infinity_polling()
-
