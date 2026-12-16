@@ -97,11 +97,17 @@ def build_loto_kb(card, marked):
 def save_win_music(message):
     global WIN_MUSIC_ID
     if message.from_user.id == ADMIN_ID:
-        file_obj = message.audio if message.audio else message.voice
-        WIN_MUSIC_ID = file_obj.file_id
+        if message.voice:
+            WIN_MUSIC_ID = message.voice.file_id
+        else:
+            file_info = bot.get_file(message.audio.file_id)
+            downloaded = bot.download_file(file_info.file_path)
+            sent_voice = bot.send_voice(message.chat.id, downloaded)
+            WIN_MUSIC_ID = sent_voice.voice.file_id
+
         bot.reply_to(
             message,
-            f"🎵 Песня сохранена! Вставь этот код в строку 14 (`WIN_MUSIC_ID`), чтобы она не сбрасывалась после перезагрузки:\n\n`{WIN_MUSIC_ID}`",
+            f"🎵 Песня переведена в голосовое и сохранена! Вставь этот код в 14-ю строку (`WIN_MUSIC_ID`), чтобы не сбрасывалось:\n\n`{WIN_MUSIC_ID}`",
             parse_mode="Markdown"
         )
 
@@ -145,7 +151,7 @@ def broadcast(chat_id, text, parse_mode=None, replace_last=False, send_music=Fal
 
         if send_music and WIN_MUSIC_ID:
             try:
-                audio_msg = bot.send_audio(uid, WIN_MUSIC_ID)
+                audio_msg = bot.send_voice(uid, WIN_MUSIC_ID)
                 game["last_music"][uid] = audio_msg.message_id
             except Exception:
                 pass
