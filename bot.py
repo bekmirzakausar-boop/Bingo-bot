@@ -145,7 +145,7 @@ def broadcast(chat_id, text, parse_mode=None, replace_last=False, send_music=Fal
 
         if send_music and WIN_MUSIC_ID:
             try:
-                audio_msg = bot.send_audio(uid, WIN_MUSIC_ID
+                audio_msg = bot.send_audio(uid, WIN_MUSIC_ID)
                 game["last_music"][uid] = audio_msg.message_id
             except Exception:
                 pass
