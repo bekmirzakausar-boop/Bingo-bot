@@ -11,7 +11,7 @@ bot = telebot.TeleBot(TOKEN)
 ADMIN_ID = 8182873186
 
 # Сюда автоматически сохранится песня, когда вы просто перешлёте её боту в личку!
-WIN_MUSIC_ID = None
+WIN_MUSIC_ID ="AwACAgIAAxkDAAIK2WsiLVdvRgYwhLc0vz7lwYV6LVsMAAL3wAACZxYRSaoDGugMQfOVPQQ"
 
 games = {}
 
