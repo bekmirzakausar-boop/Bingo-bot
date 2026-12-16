@@ -93,12 +93,18 @@ def build_loto_kb(card, marked):
     return kb
 
 # Позволяет админу просто переслать любую песню боту, чтобы сделать её победной
-@bot.message_handler(content_types=["audio"])
+@bot.message_handler(content_types=["audio", "voice"])
 def save_win_music(message):
     global WIN_MUSIC_ID
     if message.from_user.id == ADMIN_ID:
-        WIN_MUSIC_ID = message.audio.file_id
-        bot.reply_to(message, "🎵 Победная песня сохранена! Теперь она будет играть при выигрыше.")
+        file_obj = message.audio if message.audio else message.voice
+        WIN_MUSIC_ID = file_obj.file_id
+        bot.reply_to(
+            message,
+            f"🎵 Песня сохранена! Вставь этот код в строку 14 (`WIN_MUSIC_ID`), чтобы она не сбрасывалась после перезагрузки:\n\n`{WIN_MUSIC_ID}`",
+            parse_mode="Markdown"
+        )
+
 
 def stop_music(chat_id):
     room_id = get_room_id(chat_id)
@@ -139,7 +145,7 @@ def broadcast(chat_id, text, parse_mode=None, replace_last=False, send_music=Fal
 
         if send_music and WIN_MUSIC_ID:
             try:
-                audio_msg = bot.send_audio(uid, WIN_MUSIC_ID, caption="🏆 Победная музыка!")
+                audio_msg = bot.send_audio(uid, WIN_MUSIC_ID
                 game["last_music"][uid] = audio_msg.message_id
             except Exception:
                 pass
